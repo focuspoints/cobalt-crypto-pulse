@@ -1,0 +1,138 @@
+{
+  "generatedAt": "2026-12-31T02:12:06.050Z",
+  "splitUtcMidnight": "2026-11-26T00:00:00.000Z",
+  "methodology": "Exact 1:1 live cadence match: pure closed Kraken public 4h OHLC (~120d) across BTC/ETH/SOL/LINK/AVAX. First 120 4h bars (~20d) warmup excluded from dailyClose (active days only). UTC midnight IS/OOS split (~65%/35%), close-to-close UTC daily returns (365 annualization), symmetric close-mark base case, single-counted 10 bps one-way friction.",
+  "dataSources": [
+    {
+      "symbol": "BTC-USD",
+      "pair": "XBTUSD",
+      "bars4h": 720
+    },
+    {
+      "symbol": "ETH-USD",
+      "pair": "ETHUSD",
+      "bars4h": 720
+    },
+    {
+      "symbol": "SOL-USD",
+      "pair": "SOLUSD",
+      "bars4h": 720
+    },
+    {
+      "symbol": "LINK-USD",
+      "pair": "LINKUSD",
+      "bars4h": 720
+    },
+    {
+      "symbol": "AVAX-USD",
+      "pair": "AVAXUSD",
+      "bars4h": 720
+    }
+  ],
+  "windows": {
+    "inSample": {
+      "trades": 56,
+      "fills": 112,
+      "winRatePct": 19.64,
+      "totalReturnPct": -4.3559,
+      "maxDrawdownPct": 4.4364,
+      "mppmGamma10": -0.2556,
+      "mppmGamma3": -0.2513,
+      "grossPnlUsd": -4023.67,
+      "totalCostsUsd": 332.24,
+      "endEquityUsd": 95644.09,
+      "activeDays": 65,
+      "buyAndHoldPct": -35.788
+    },
+    "outOfSample": {
+      "trades": 43,
+      "fills": 88,
+      "winRatePct": 30.23,
+      "totalReturnPct": -1.689,
+      "maxDrawdownPct": 2.0094,
+      "mppmGamma10": -0.1767,
+      "mppmGamma3": -0.1736,
+      "grossPnlUsd": -1432.43,
+      "totalCostsUsd": 256.58,
+      "endEquityUsd": 98310.99,
+      "activeDays": 36,
+      "buyAndHoldPct": -13.6354
+    },
+    "full": {
+      "trades": 94,
+      "fills": 190,
+      "winRatePct": 22.34,
+      "totalReturnPct": -6.0194,
+      "maxDrawdownPct": 6.1789,
+      "mppmGamma10": -0.2293,
+      "mppmGamma3": -0.2255,
+      "grossPnlUsd": -5455.03,
+      "totalCostsUsd": 564.35,
+      "endEquityUsd": 93980.62,
+      "activeDays": 101,
+      "buyAndHoldPct": -44.4225
+    }
+  },
+  "sensitivityOos": [
+    {
+      "label": "base_10bps",
+      "trades": 43,
+      "fills": 88,
+      "winRatePct": 30.23,
+      "totalReturnPct": -1.689,
+      "maxDrawdownPct": 2.0094,
+      "mppmGamma10": -0.1767,
+      "mppmGamma3": -0.1736,
+      "grossPnlUsd": -1432.43,
+      "totalCostsUsd": 256.58,
+      "endEquityUsd": 98310.99,
+      "activeDays": 36,
+      "buyAndHoldPct": -13.6354
+    },
+    {
+      "label": "higher_cost_20bps",
+      "trades": 43,
+      "fills": 88,
+      "winRatePct": 30.23,
+      "totalReturnPct": -1.8767,
+      "maxDrawdownPct": 2.1686,
+      "mppmGamma10": -0.196,
+      "mppmGamma3": -0.1929,
+      "grossPnlUsd": -1364.09,
+      "totalCostsUsd": 512.61,
+      "endEquityUsd": 98123.31,
+      "activeDays": 36,
+      "buyAndHoldPct": -13.6354
+    },
+    {
+      "label": "wick_stop_conservative",
+      "trades": 53,
+      "fills": 108,
+      "winRatePct": 37.74,
+      "totalReturnPct": -1.7374,
+      "maxDrawdownPct": 2.0524,
+      "mppmGamma10": -0.1812,
+      "mppmGamma3": -0.1785,
+      "grossPnlUsd": -1410.47,
+      "totalCostsUsd": 326.9,
+      "endEquityUsd": 98262.62,
+      "activeDays": 36,
+      "buyAndHoldPct": -13.6354
+    },
+    {
+      "label": "tighter_sl_1.5pct",
+      "trades": 51,
+      "fills": 104,
+      "winRatePct": 25.49,
+      "totalReturnPct": -1.693,
+      "maxDrawdownPct": 2.0134,
+      "mppmGamma10": -0.1765,
+      "mppmGamma3": -0.1739,
+      "grossPnlUsd": -1376.41,
+      "totalCostsUsd": 316.59,
+      "endEquityUsd": 98307,
+      "activeDays": 36,
+      "buyAndHoldPct": -13.6354
+    }
+  ]
+}

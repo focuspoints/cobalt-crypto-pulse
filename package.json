@@ -1,0 +1,17 @@
+{
+  "name": "cobalt-crypto-pulse",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Donchian breakout + volatility-targeted long-only crypto spot engine for predicted-crypto-week-02",
+  "license": "MIT",
+  "engines": {
+    "node": ">=22.18.0"
+  },
+  "scripts": {
+    "bind": "node src/bind.mjs",
+    "bot": "node src/bot.mjs",
+    "backtest": "node src/backtest.mjs",
+    "test": "node --test test/engine.test.mjs"
+  }
+}
