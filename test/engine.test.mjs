@@ -255,11 +255,48 @@ describe('mocked-fetch integration: pagination, market data, and runTick guards'
       assert.equal(readFileSync(sp, 'utf8'), beforeText);
 
       // Live tick triggers SL exit -> ambiguous network error records pendingCloses -> second tick must NOT resend POST.
+      const sentBodies = [];
+      const prevFetch = globalThis.fetch;
+      globalThis.fetch = async (url, init = {}) => {
+        if (String(url).includes('/v1/orders') && init.method === 'POST') sentBodies.push(JSON.parse(init.body));
+        return prevFetch(url, init);
+      };
       await runTick({ baseUrl: 'https://mock', apiKey: 'k', krakenBase: 'https://mock', commit8: '1a2b3c4d', state: st, statePath: sp, heartbeatPath: hb, dryRun: false });
       assert.equal(postCount, 1);
+      assert.equal(sentBodies[0].qty, '0.05'); // preserves raw venue string (never rounds up via toFixed)
       assert.ok(st.pendingCloses['BTC-USD']?.ambiguous === true);
       await runTick({ baseUrl: 'https://mock', apiKey: 'k', krakenBase: 'https://mock', commit8: '1a2b3c4d', state: st, statePath: sp, heartbeatPath: hb, dryRun: false });
       assert.equal(postCount, 1);
+
+      // Corrupt missing createdAtMs must immediately expire stuck pendingCloses instead of looping forever.
+      st.pendingCloses['BTC-USD'] = { clientOrderId: 'mf1.missing', entryPrice: 55_000, isStop: true, createdAtMs: 0 };
+      globalThis.fetch = async (url, init = {}) => {
+        const u = String(url);
+        if (u.includes('/v1/orders') && init.method === 'POST') return new Response(JSON.stringify({ order: { id: 'o2', status: 'accepted', filled_qty: '0' } }));
+        if (u.includes('/v1/account')) return new Response(JSON.stringify({ equity: '100000', cash: '97000' }));
+        if (u.includes('/v1/positions')) return new Response(JSON.stringify({ items: [{ symbol: 'BTC-USD', asset_class: 'crypto', qty: '0.05', avg_cost: '55000', mark_price: '50000' }], has_more: false }));
+        if (u.includes('/v1/orders')) return new Response(JSON.stringify({ items: [], has_more: false }));
+        if (u.includes('/v1/instruments')) return new Response(JSON.stringify({ items: [{ symbol: 'BTC-USD', asset_class: 'crypto', instrument_type: 'spot', tradable: true, min_qty: '0.0001', qty_increment: '0.0001' }], has_more: false }));
+        if (u.includes('/Ticker')) return new Response(JSON.stringify({ error: [], result: { XXBTZUSD: { a: ['50001'], b: ['49999'], c: ['50000'] } } }), { headers: { date: new Date().toUTCString() } });
+        return new Response(JSON.stringify({ error: [], result: { XXBTZUSD: [] } }));
+      };
+      await runTick({ baseUrl: 'https://mock', apiKey: 'k', krakenBase: 'https://mock', commit8: '1a2b3c4d', state: st, statePath: sp, heartbeatPath: hb, dryRun: false });
+      assert.equal(st.pendingCloses['BTC-USD']?.clientOrderId, 'mf1.1a2b3c4d.2');
+
+      // Terminal status done_for_day must release pendingCloses cleanly so a new SL can be sent.
+      st.pendingCloses['BTC-USD'] = { clientOrderId: 'mf1.old', entryPrice: 55_000, isStop: true, createdAtMs: Date.now() };
+      globalThis.fetch = async (url, init = {}) => {
+        const u = String(url);
+        if (u.includes('/v1/orders') && init.method === 'POST') return new Response(JSON.stringify({ order: { id: 'o3', status: 'accepted', filled_qty: '0' } }));
+        if (u.includes('/v1/account')) return new Response(JSON.stringify({ equity: '100000', cash: '97000' }));
+        if (u.includes('/v1/positions')) return new Response(JSON.stringify({ items: [{ symbol: 'BTC-USD', asset_class: 'crypto', qty: '0.05', avg_cost: '55000', mark_price: '50000' }], has_more: false }));
+        if (u.includes('/v1/orders')) return new Response(JSON.stringify({ items: [{ id: 'old', client_order_id: 'mf1.old', asset_class: 'crypto', symbol: 'BTC-USD', qty: '0.05', filled_qty: '0', status: 'done_for_day' }], has_more: false }));
+        if (u.includes('/v1/instruments')) return new Response(JSON.stringify({ items: [{ symbol: 'BTC-USD', asset_class: 'crypto', instrument_type: 'spot', tradable: true, min_qty: '0.0001', qty_increment: '0.0001' }], has_more: false }));
+        if (u.includes('/Ticker')) return new Response(JSON.stringify({ error: [], result: { XXBTZUSD: { a: ['50001'], b: ['49999'], c: ['50000'] } } }), { headers: { date: new Date().toUTCString() } });
+        return new Response(JSON.stringify({ error: [], result: { XXBTZUSD: [] } }));
+      };
+      await runTick({ baseUrl: 'https://mock', apiKey: 'k', krakenBase: 'https://mock', commit8: '1a2b3c4d', state: st, statePath: sp, heartbeatPath: hb, dryRun: false });
+      assert.equal(st.pendingCloses['BTC-USD']?.clientOrderId, 'mf1.1a2b3c4d.3');
 
       // Blank string pos.qty must set exposureIncomplete = true.
       globalThis.fetch = async (url) => {

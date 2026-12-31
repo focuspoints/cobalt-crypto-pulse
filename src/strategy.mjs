@@ -51,21 +51,30 @@ export function evaluateSpotSignal({ candles4h, config, bootstrapMode = false })
   }
 
   const c4h = candles4h.map((b) => b.close);
-  const vol4h = computeRealizedVol(c4h, config.volWindow4h);
-  if (vol4h < config.minVol4h || vol4h > config.maxVol4h) {
-    return { action: 'flat', vol4h, spread4h: 0, rationale: `vol_out_of_band(${(vol4h * 100).toFixed(3)}%)` };
-  }
-
   const f4h = computeEma(c4h, config.fastEma4h).at(-1);
   const s4h = computeEma(c4h, config.slowEma4h).at(-1);
   const macro4h = computeEma(c4h, macroPeriod).at(-1);
   const spread4h = s4h > 0 ? (f4h - s4h) / s4h : 0;
+  const vol4h = computeRealizedVol(c4h, config.volWindow4h);
+  const exit4h = config.exitBearSpread4h ?? -0.0030;
+  if (spread4h <= exit4h) {
+    return {
+      action: 'bear_exit',
+      vol4h,
+      spread4h,
+      macro4h,
+      rationale: `trend_break_4h(sp=${(spread4h * 100).toFixed(2)}%)`,
+    };
+  }
+  if (vol4h < config.minVol4h || vol4h > config.maxVol4h) {
+    return { action: 'flat', vol4h, spread4h, macro4h, rationale: `vol_out_of_band(${(vol4h * 100).toFixed(3)}%)` };
+  }
+
   const quantile = bootstrapMode ? (config.bootDonchianQuantile ?? 0.45) : (config.donchianEntryQuantile ?? 0.5);
   const donLevel = computeDonchianLevel(candles4h, config.donchianWindow4h, quantile);
   const lastClose4h = c4h.at(-1);
 
   const req4h = bootstrapMode ? config.bootTrendSpread4h : config.stdTrendSpread4h;
-  const exit4h = config.exitBearSpread4h ?? -0.0030;
   const tag = bootstrapMode ? 'boot' : 'std';
   const macroPass = bootstrapMode || lastClose4h > macro4h;
 
@@ -76,15 +85,6 @@ export function evaluateSpotSignal({ candles4h, config, bootstrapMode = false })
       spread4h,
       macro4h,
       rationale: `${tag}_trend_4h(sp=${(spread4h * 100).toFixed(2)}%,vol=${(vol4h * 100).toFixed(2)}%,m60=${lastClose4h > macro4h ? 'above' : 'below'})`,
-    };
-  }
-  if (spread4h <= exit4h) {
-    return {
-      action: 'bear_exit',
-      vol4h,
-      spread4h,
-      macro4h,
-      rationale: `trend_break_4h(sp=${(spread4h * 100).toFixed(2)}%)`,
     };
   }
   return {

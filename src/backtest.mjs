@@ -40,6 +40,7 @@ export function simulateCrypto({
   oneWayCostBps = 10.0, // ~2bps half-spread + 3bps slippage + ~5bps taker fee
   useWickStops = false,
   stopLossOverride = null,
+  initialFills = 0,
 }) {
   const cfg = stopLossOverride != null ? { ...config, stopLossMoveFrac: stopLossOverride } : config;
   const tsSet = new Set();
@@ -52,7 +53,7 @@ export function simulateCrypto({
   let cash = INITIAL_EQUITY;
   let equity = INITIAL_EQUITY;
   let totalCostsUsd = 0;
-  let fills = 0;
+  let fills = initialFills;
   let closedTrades = 0;
   let wins = 0;
   const open = new Map();
@@ -138,17 +139,24 @@ export function simulateCrypto({
       }
       if (!dec.shouldClose) continue;
 
+      const trimFrac = dec.trimQtyFrac > 0 && dec.trimQtyFrac < 1 ? dec.trimQtyFrac : 1;
+      const sellQty = pos.qty * trimFrac;
       const exitPx = execMid * (1 - slip);
-      const proceeds = pos.qty * exitPx;
+      const proceeds = sellQty * exitPx;
       cash += proceeds;
-      totalCostsUsd += pos.qty * execMid * slip;
-      const pnlUsd = (exitPx - pos.entryPrice) * pos.qty;
+      totalCostsUsd += sellQty * execMid * slip;
+      const pnlUsd = (exitPx - pos.entryPrice) * sellQty;
       fills += 1;
       closedTrades += 1;
       if (pnlUsd > 0) wins += 1;
       recordClosedTradeOutcome(state, pnlUsd, tsMs, cfg);
       coinCooldown.set(sym, tsMs + (dec.isStop ? cfg.stopCooldownMs : (bootstrapMode ? cfg.bootCooldownMs : cfg.coinCooldownMs)));
-      open.delete(sym);
+      if (trimFrac < 1) {
+        pos.qty -= sellQty;
+        pos.deadlineTrimmed = true;
+      } else {
+        open.delete(sym);
+      }
     }
 
     // 2. Long-only entries (100% cash-backed, closed 4h bars only).
@@ -193,7 +201,7 @@ export function simulateCrypto({
   const netPnlUsd = endEquity - INITIAL_EQUITY;
   return {
     trades: closedTrades,
-    fills,
+    fills: fills - initialFills,
     winRatePct: closedTrades > 0 ? Number(((wins / closedTrades) * 100).toFixed(2)) : 0,
     totalReturnPct: Number(((netPnlUsd / INITIAL_EQUITY) * 100).toFixed(4)),
     maxDrawdownPct: Number((calcMaxDrawdown(equityCurve) * 100).toFixed(4)),
@@ -220,9 +228,10 @@ async function run() {
   splitDay.setUTCHours(0, 0, 0, 0);
   const splitMs = splitDay.getTime();
 
-  const isOnly = simulateCrypto({ data, startMs: minTs, endMs: splitMs - 1, config: DEFAULT_CONFIG });
-  const oosOnly = simulateCrypto({ data, startMs: splitMs, endMs: nowMs, config: DEFAULT_CONFIG });
-  const fullRes = simulateCrypto({ data, startMs: minTs, endMs: nowMs, config: DEFAULT_CONFIG });
+  const isOnly = simulateCrypto({ data, startMs: minTs, endMs: splitMs - 1, config: DEFAULT_CONFIG, initialFills: 0 });
+  // OOS and sensitivities start with initialFills = minTargetFills so they measure steady-state standard mode cleanly.
+  const oosOnly = simulateCrypto({ data, startMs: splitMs, endMs: nowMs, config: DEFAULT_CONFIG, initialFills: DEFAULT_CONFIG.minTargetFills });
+  const fullRes = simulateCrypto({ data, startMs: minTs, endMs: nowMs, config: DEFAULT_CONFIG, initialFills: 0 });
 
   const sensitivityOos = [
     { label: 'base_10bps', oneWayCostBps: 10.0, useWickStops: false },
@@ -231,7 +240,7 @@ async function run() {
     { label: 'tighter_sl_1.5pct', oneWayCostBps: 10.0, useWickStops: false, stopLossOverride: 0.015 },
   ].map((v) => ({
     label: v.label,
-    ...simulateCrypto({ data, startMs: splitMs, endMs: nowMs, config: DEFAULT_CONFIG, oneWayCostBps: v.oneWayCostBps, useWickStops: v.useWickStops, stopLossOverride: v.stopLossOverride ?? null }),
+    ...simulateCrypto({ data, startMs: splitMs, endMs: nowMs, config: DEFAULT_CONFIG, oneWayCostBps: v.oneWayCostBps, useWickStops: v.useWickStops, stopLossOverride: v.stopLossOverride ?? null, initialFills: DEFAULT_CONFIG.minTargetFills }),
   }));
 
   const report = {

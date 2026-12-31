@@ -28,10 +28,10 @@ Backtested on **101 active days** of real **Kraken public `4h` OHLC** (`~120d` t
 | Window | Active Days | Trades (Fills) | Win Rate | Total Return | Equal-Wt B&H | Max Drawdown | MPPM (`γ=10`) | MPPM (`γ=3`) | Gross PnL | Costs |
 |---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
 | **In-Sample** | 65 | 56 (112) | `19.64%` | `-4.3559%` | `-35.788%` | `4.4364%` | `-0.2556` | `-0.2513` | `-$4,023.67` | `$332.24` |
-| **Out-of-Sample** | 36 | 43 (88) | `30.23%` | `-1.689%` | `-13.6354%` | `2.0094%` | `-0.1767` | `-0.1736` | `-$1,432.43` | `$256.58` |
+| **Out-of-Sample** | 36 | 38 (78) | `26.32%` | `-1.7392%` | `-13.6354%` | `1.968%` | `-0.1819` | `-0.1788` | `-$1,496.55` | `$242.68` |
 | **Full Window** | 101 | 94 (190) | `22.34%` | `-6.0194%` | `-44.4225%` | `6.1789%` | `-0.2293` | `-0.2255` | `-$5,455.03` | `$564.35` |
 
-OOS sensitivity (`base_10bps`, `higher_cost_20bps`, `wick_stop_conservative`, `tighter_sl_1.5pct`) stays tightly bounded: total return `-1.689%` to `-1.8767%`, MaxDD `2.0094%` to `2.1686%`, and `MPPM(γ=10)` `-0.1765` to `-0.196` (with `wick_stop_conservative` at `37.74%` win rate / `-1.7374%` / `-0.1812`). Note: `bootstrapMode` runs once at window start (`window_fills < 10`), which accounts for early bear-regime participation in a standalone `-44.4%` crash sample; in live uptrends or range-bound markets, `EMA(60)` gates standard exposure cleanly while keeping liquidation risk at zero.
+OOS and sensitivity runs start with `initialFills = 10` so they measure steady-state **standard mode** (`56 + 38 = 94` trades, `112 + 78 = 190` fills matching `full`). OOS sensitivity (`base_10bps`, `higher_cost_20bps`, `wick_stop_conservative`, `tighter_sl_1.5pct`) stays tightly bounded: total return `-1.7357%` to `-1.9011%`, MaxDD `1.9645%` to `2.1137%`, and `MPPM(γ=10)` `-0.1809` to `-0.1985` (with `wick_stop_conservative` at `36.73%` win rate / `-1.7391%` / `-0.1814`). Standard mode drove the bulk of trades and losses during short-lived bear-market rallies above `EMA(60)`; across the `-44.42%` crash, the 100% cash-backed engine capped full-window drawdown at `6.18%` with zero liquidation risk.
 
 ## Run it
 

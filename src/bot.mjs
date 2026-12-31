@@ -23,6 +23,7 @@ import {
   loadState,
   reconcileOrdersFromHistory,
   saveState,
+  TERMINAL_STATUSES,
   writeHeartbeat,
 } from './state.mjs';
 import { computeVolTargetOrderUsd, evaluateSpotExit, evaluateSpotSignal } from './strategy.mjs';
@@ -83,7 +84,7 @@ export async function fetchAllVenueItems(baseUrl, apiKey, pathPrefix, maxPages =
     if (!doc || !Array.isArray(doc.items)) throw new Error(`Malformed ${pathPrefix} page ${page}`);
     let added = 0;
     for (const item of doc.items) {
-      const k = item?.id ?? item?.client_order_id ?? (item?.symbol ? `${item?.asset_class ?? ''}:${normalizeSymbol(item.symbol)}` : null);
+      const k = item?.id ?? item?.client_order_id ?? (item?.symbol ? `${item?.asset_class ?? ''}:${item?.instrument_type ?? ''}:${normalizeSymbol(item.symbol)}` : null);
       if (k && seen.has(k)) continue;
       if (k) seen.add(k);
       all.push(item);
@@ -130,14 +131,15 @@ function reconcilePendingOpens(state, livePosMap, ordersByClientId, nowMs, confi
   for (const [sym, meta] of Object.entries(state.pendingOpens)) {
     const ord = meta?.clientOrderId ? ordersByClientId.get(meta.clientOrderId) : null;
     const status = String(ord?.status ?? '').toLowerCase();
-    const orderTerminal = status === 'filled' || status === 'canceled' || status === 'expired' || status === 'rejected';
+    const orderTerminal = TERMINAL_STATUSES.has(status);
     if (orderTerminal || livePosMap.has(sym)) {
       delete state.pendingOpens[sym];
       continue;
     }
-    const ageMs = nowMs - (Number(meta?.createdAtMs) || nowMs);
+    const created = Number(meta?.createdAtMs);
+    const ageMs = Number.isFinite(created) && created > 0 ? nowMs - created : Infinity;
     if (!ord && ageMs >= ttlMs) {
-      logEvent('error', 'PENDING_OPEN_STUCK', { symbol: sym, client_order_id: meta?.clientOrderId, age_ms: ageMs });
+      logEvent('error', 'PENDING_OPEN_STUCK', { symbol: sym, client_order_id: meta?.clientOrderId, age_ms: Number.isFinite(ageMs) ? ageMs : -1 });
       delete state.pendingOpens[sym];
     }
   }
@@ -149,14 +151,15 @@ function reconcilePendingCloses(state, livePosMap, ordersByClientId, nowMs, conf
     const stillOpen = livePosMap.has(sym);
     const ord = meta.clientOrderId ? ordersByClientId.get(meta.clientOrderId) : null;
     const status = String(ord?.status ?? '').toLowerCase();
-    const orderTerminal = status === 'filled' || status === 'canceled' || status === 'expired' || status === 'rejected';
+    const orderTerminal = TERMINAL_STATUSES.has(status);
     if (!orderTerminal) {
-      const ageMs = nowMs - (Number(meta?.createdAtMs) || nowMs);
+      const created = Number(meta?.createdAtMs);
+      const ageMs = Number.isFinite(created) && created > 0 ? nowMs - created : Infinity;
       if (!stillOpen) {
         meta.missingRetries = (meta.missingRetries ?? 0) + 1;
         if (meta.missingRetries < 3) continue;
       } else if (!ord && ageMs >= ttlMs) {
-        logEvent('error', 'PENDING_CLOSE_STUCK', { symbol: sym, client_order_id: meta.clientOrderId, age_ms: ageMs, ambiguous: Boolean(meta.ambiguous) });
+        logEvent('error', 'PENDING_CLOSE_STUCK', { symbol: sym, client_order_id: meta.clientOrderId, age_ms: Number.isFinite(ageMs) ? ageMs : -1, ambiguous: Boolean(meta.ambiguous) });
         delete state.pendingCloses[sym];
         continue;
       } else {
@@ -199,15 +202,18 @@ async function submitSpotOrder({
   side,
   qty,
   qtyTextOverride = null,
+  maxQty = Infinity,
   qtyIncrement,
   reason,
   dryRun,
   nowMs,
   metadata = {},
 }) {
-  const safeQty = qtyTextOverride ? Math.abs(Number(qtyTextOverride)) : roundQtyToIncrement(qty, qtyIncrement);
+  const safeQty = qtyTextOverride ? parseStrictFinite(qtyTextOverride) : roundQtyToIncrement(qty, qtyIncrement);
   const qtyStr = qtyTextOverride || formatIncrementString(safeQty, qtyIncrement);
-  if (!(safeQty > 0)) return { submitted: false, error: new Error('qty_zero'), filledQty: 0, ambiguous: false };
+  if (!(safeQty > 0) || safeQty > maxQty + 1e-9) {
+    return { submitted: false, error: new Error(safeQty > maxQty + 1e-9 ? 'qty_exceeds_max' : 'qty_zero'), filledQty: 0, ambiguous: false };
+  }
 
   if (dryRun) {
     logEvent('info', 'dry_run_order_skipped', { symbol, side, qty: qtyStr, reason, ...metadata });
@@ -340,7 +346,7 @@ export async function runTick({
       logEvent('error', 'UNEXPECTED_SHORT_SPOT_ALERT', { symbol: sym, qty });
       continue;
     }
-    livePosMap.set(sym, { ...pos, symbol: sym, qty });
+    livePosMap.set(sym, { ...pos, rawQty: pos.qty, symbol: sym, qty });
   }
   for (const sym of Object.keys(state.positions)) {
     if (!livePosMap.has(sym)) delete state.positions[sym];
@@ -350,8 +356,9 @@ export async function runTick({
     const avg = Number(pos.avg_cost ?? 0);
     const entryPrice = avg > 0 ? avg : (Number(existing.entryPrice) > 0 ? Number(existing.entryPrice) : Number(pos.mark_price ?? 0));
     const inst = instMap.get(sym);
-    const qtyText = typeof pos.qty === 'string' && pos.qty.trim() !== '' && !/[eE]/.test(pos.qty)
-      ? pos.qty.trim()
+    const rawStr = typeof pos.rawQty === 'string' ? pos.rawQty.trim() : '';
+    const qtyText = rawStr !== '' && !/[eE]/.test(rawStr) && parseStrictFinite(rawStr) > 0
+      ? rawStr
       : formatIncrementString(pos.qty, inst?.qtyIncrement ?? 0.00000001);
     state.positions[sym] = {
       symbol: sym,
@@ -394,6 +401,15 @@ export async function runTick({
   }
 
   const allSyms = new Set([...livePosMap.keys(), ...pendingBuyQty.keys(), ...pendingSellQty.keys()]);
+  let reservedBuyUsd = 0;
+  for (const [sym, meta] of Object.entries(state.pendingOpens)) {
+    const est = Number(meta?.orderUsd ?? 0);
+    if (est > 0 && !livePosMap.has(sym) && !pendingBuyQty.has(sym)) {
+      reservedBuyUsd += est;
+      totalGrossUsd += est;
+    }
+  }
+  const availableCashUsd = Math.max(0, cashUsd - reservedBuyUsd);
   for (const sym of allSyms) {
     const pos = livePosMap.get(sym);
     const posQty = pos ? Number(pos.qty) : 0;
@@ -492,6 +508,7 @@ export async function runTick({
       side: 'sell',
       qty: orderQty,
       qtyTextOverride: (!isPartial && sellPending === 0) ? pos.qtyText : null,
+      maxQty: sellableQty,
       qtyIncrement: step,
       reason: exitDec.reason,
       dryRun,
@@ -539,7 +556,7 @@ export async function runTick({
         computeVolTargetOrderUsd({ equityUsd, vol4h: sig.vol4h, config, bootstrapMode }),
         equityUsd * config.maxCoinFrac,
         Math.max(0, equityUsd * config.maxGrossFrac - totalGrossUsd),
-        cashUsd,
+        availableCashUsd,
       );
       const qty = roundQtyToIncrement(targetUsd / tk.ask, inst.qtyIncrement);
       if (!(qty >= inst.minQty)) continue;
@@ -554,7 +571,7 @@ export async function runTick({
         qty,
         spot: tk.ask,
         equityUsd,
-        cashUsd,
+        cashUsd: availableCashUsd,
         existingCoinUsd: coinUsd.get(spec.symbol) ?? 0,
         totalGrossUsd,
         exposureIncomplete,
@@ -597,6 +614,7 @@ export async function runTick({
         if (!res.dryRun && res.ambiguous) {
           state.pendingOpens[spec.symbol] = {
             clientOrderId: res.clientOrderId,
+            orderUsd: check.orderUsd,
             createdAtMs: Date.now(),
             ambiguous: true,
           };

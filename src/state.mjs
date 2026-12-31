@@ -18,6 +18,7 @@ const COMMIT8_RE = /^[0-9a-f]{8}$/i;
 const TAG_RE = /^mf1\.([0-9a-f]{8})\.(\d+)$/i;
 const OPEN_STATUSES = new Set(['new', 'accepted', 'pending', 'pending_new', 'partially_filled', 'pending_cancel', 'pending_replace', 'held']);
 const ACCEPTED_STATUSES = new Set(['new', 'accepted', 'pending', 'pending_new', 'partially_filled', 'filled', 'canceled', 'expired', 'done_for_day', 'replaced']);
+export const TERMINAL_STATUSES = new Set(['filled', 'canceled', 'expired', 'rejected', 'done_for_day', 'replaced', 'stopped']);
 
 function isPlainObject(v) {
   return v != null && typeof v === 'object' && !Array.isArray(v);
@@ -97,10 +98,12 @@ export function loadState(statePath, commit8) {
     throw new Error(`Corrupt state file at ${statePath}`);
   }
   const gc = parsed.globalCooldownUntilMs;
+  const oc = parsed.orderCounter;
   return {
     ...base,
     ...parsed,
     commit8: base.commit8,
+    orderCounter: Number.isSafeInteger(oc) && oc >= 0 ? oc : 0,
     globalCooldownUntilMs: Number.isFinite(gc) && gc >= 0 ? gc : 0,
     positions: isPlainObject(parsed.positions) ? parsed.positions : {},
     pendingCloses: isPlainObject(parsed.pendingCloses) ? parsed.pendingCloses : {},
